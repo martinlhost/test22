@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#315b83">
+  <title>Memory – Drömräkning</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --blue: #315b83;
+      --blue-light: #e8f0fe;
+      --green: #ddf2e3;
+      --ink: #18334b;
+      --muted: #64748b;
+      --page: #f3f6fa;
+      --card: #ffffff;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      padding: 24px 16px;
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+      background: var(--page);
+      color: var(--ink);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    main {
+      width: min(100%, 520px);
+      padding: 22px;
+      background: var(--card);
+      border-radius: 20px;
+      box-shadow: 0 8px 28px rgba(24, 51, 75, .10);
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    h1 { margin: 0; font-size: clamp(1.35rem, 5vw, 1.8rem); }
+    .tag {
+      flex: 0 0 auto;
+      padding: 6px 10px;
+      border-radius: 999px;
+      background: var(--blue-light);
+      color: var(--blue);
+      font-size: .82rem;
+      font-weight: 650;
+    }
+    .stats {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      margin: 0 0 16px;
+      color: var(--muted);
+      font-size: .95rem;
+    }
+    .stats strong { color: var(--ink); }
+    .board {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .tile {
+      min-height: 118px;
+      border: 0;
+      border-radius: 14px;
+      padding: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      background: var(--blue);
+      color: white;
+      cursor: pointer;
+      font: inherit;
+      font-size: 1.04rem;
+      font-weight: 650;
+      line-height: 1.3;
+      overflow-wrap: anywhere;
+      transition: background .15s, transform .15s;
+    }
+    .tile:hover:not(:disabled) { transform: translateY(-2px); }
+    .tile:focus-visible, button:focus-visible {
+      outline: 3px solid #f0b429;
+      outline-offset: 3px;
+    }
+    .tile.revealed {
+      background: var(--blue-light);
+      color: var(--ink);
+      cursor: default;
+    }
+    .tile.matched {
+      background: var(--green);
+      color: #245333;
+      cursor: default;
+    }
+    .tile .question { font-size: 2rem; }
+    .status {
+      min-height: 30px;
+      margin: 16px 0 12px;
+      text-align: center;
+      font-weight: 650;
+    }
+    .hint {
+      margin: 0 0 16px;
+      color: var(--muted);
+      text-align: center;
+      font-size: .88rem;
+      line-height: 1.45;
+    }
+    .reset {
+      width: 100%;
+      border: 0;
+      border-radius: 12px;
+      padding: 12px 16px;
+      background: #e9eef4;
+      color: var(--ink);
+      font: inherit;
+      font-weight: 650;
+      cursor: pointer;
+    }
+    .reset:hover { background: #dce5ee; }
+    @media (max-width: 380px) {
+      main { padding: 16px; }
+      .tile { min-height: 104px; font-size: .96rem; }
+      .stats { font-size: .86rem; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Memory – Drömräkning</h1>
+      <span class="tag">2 × 4 brickor</span>
+    </header>
+
+    <div class="stats" aria-live="polite">
+      <span>Antal försök: <strong id="moves">0</strong></span>
+      <span>Hittade par: <strong id="pairs">0 av 4</strong></span>
+    </div>
+
+    <section class="board" id="board" aria-label="Memoryspel"></section>
+    <p class="status" id="status" aria-live="polite">Hitta de fyra paren!</p>
+    <p class="hint">Om två kort inte passar ihop ligger de kvar en stund. Klicka på nästa bricka för att vända tillbaka dem och fortsätta.</p>
+    <button class="reset" id="reset" type="button">Börja om</button>
+  </main>
+
+  <script>
+    const originalCards = [
+      { pair: "chiamaka", label: "Chiamaka" },
+      { pair: "zikora", label: "Zikora" },
+      { pair: "omelogor", label: "Omelogor" },
+      { pair: "kadiatou", label: "Kadiatou" },
+      { pair: "chiamaka", label: "Nigeriansk reseskildrare i USA" },
+      { pair: "zikora", label: "Framgångsrik advokat och Chiamakas vän" },
+      { pair: "omelogor", label: "Chiamakas kusin och finansprofil" },
+      { pair: "kadiatou", label: "Kvinna från Guinea som arbetar hos Chiamaka" }
+    ];
+
+    const board = document.getElementById("board");
+    const movesEl = document.getElementById("moves");
+    const pairsEl = document.getElementById("pairs");
+    const statusEl = document.getElementById("status");
+    let cards = [];
+    let open = [];
+    let matched = new Set();
+    let moves = 0;
+    let finished = false;
+
+    function shuffle(items) {
+      const result = [...items];
+      for (let i = result.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [result[i], result[j]] = [result[j], result[i]];
+      }
+      return result;
+    }
+
+    function updateStats() {
+      movesEl.textContent = moves;
+      pairsEl.textContent = `${matched.size} av 4`;
+    }
+
+    function render() {
+      board.innerHTML = "";
+      cards.forEach((card, index) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "tile";
+        const isMatched = matched.has(card.pair);
+        const isOpen = open.includes(index);
+
+        if (isMatched) {
+          button.classList.add("matched");
+          button.textContent = card.label;
+          button.disabled = true;
+          button.setAttribute("aria-label", `${card.label}, hittat par`);
+        } else if (isOpen) {
+          button.classList.add("revealed");
+          button.textContent = card.label;
+          button.setAttribute("aria-label", card.label);
+        } else {
+          button.innerHTML = '<span class="question" aria-hidden="true">?</span>';
+          button.setAttribute("aria-label", `Dold bricka ${index + 1}`);
+        }
+        button.addEventListener("click", () => choose(index));
+        board.appendChild(button);
+      });
+    }
+
+    function choose(index) {
+      if (finished || matched.has(cards[index].pair) || open.includes(index)) return;
+
+      // If the previous two cards did not match, turn them back automatically
+      // when the player chooses the next card. No continue button is needed.
+      if (open.length === 2) open = [];
+
+      open.push(index);
+
+      if (open.length === 2) {
+        moves++;
+        const [first, second] = open;
+        if (cards[first].pair === cards[second].pair) {
+          matched.add(cards[first].pair);
+          open = [];
+          statusEl.textContent = matched.size === 4
+            ? "Grattis! Alla par hittade! 🎉"
+            : "Rätt par! Hitta nästa.";
+          if (matched.size === 4) finished = true;
+        } else {
+          statusEl.textContent = "Inte ett par. Klicka på nästa bricka för att fortsätta.";
+        }
+      } else {
+        statusEl.textContent = "Välj en bricka till.";
+      }
+
+      updateStats();
+      render();
+    }
+
+    function startGame() {
+      cards = shuffle(originalCards);
+      open = [];
+      matched = new Set();
+      moves = 0;
+      finished = false;
+      statusEl.textContent = "Hitta de fyra paren!";
+      updateStats();
+      render();
+    }
+
+    document.getElementById("reset").addEventListener("click", startGame);
+    startGame();
+  </script>
+</body>
+</html>
